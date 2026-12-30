@@ -7,6 +7,7 @@ const short = (s: string) => `${s.slice(0, 6)}…${s.slice(-4)}`;
 
 export default function App() {
   const [account, setAccount] = useState<Address | null>(null);
+  const [showLaunchpad, setShowLaunchpad] = useState(false);
   const [wallet, setWallet] = useState<any>(null);
   const [status, setStatus] = useState('Checking the SDK deployment catalog…');
   const [networkOk, setNetworkOk] = useState(false);
@@ -115,6 +116,47 @@ export default function App() {
     } catch (e) { setStatus(`Wallet/send error: ${formatError(e)}`); }
     finally { setBusy(false); }
   }
+
+  if (!showLaunchpad) return <main className="landing-shell">
+    <header className="landing-nav">
+      <a className="landing-brand" href="#top"><span className="landing-logo">DG</span><span><b>DOOMS GIWA</b><small>GIWA SEPOLIA TOKEN LAUNCHPAD</small></span></a>
+      <nav><a href="#features">Features</a><a href="#process">How it works</a><a href="https://github.com/kipli48/dooms-giwa" target="_blank" rel="noreferrer">Docs ↗</a></nav>
+      <div className="landing-actions"><span className="chain-pill"><i/> GIWA SEPOLIA</span><button className="landing-connect" onClick={connect} disabled={busy}>{account ? short(account) : 'Connect wallet'}</button></div>
+    </header>
+    <section className="landing-hero" id="top">
+      <div className="landing-copy">
+        <div className="landing-kicker"><span/> AMMORA V4 · COMMUNITY LAUNCHPAD</div>
+        <h1>Build boldly.<br/><em>Launch onchain.</em></h1>
+        <p>Bring your token idea to life on GIWA Sepolia. Create, launch, and grow with a transparent bonding-curve experience powered by Ammora.</p>
+        <div className="landing-cta"><button onClick={()=>setShowLaunchpad(true)}>Launch App <b>↗</b></button><a href="#process">Explore how it works <span>↓</span></a></div>
+        <div className="landing-proof"><span><b>91342</b> CHAIN ID</span><span><b>0.4.4</b> AMMORA SDK</span><span><b>TESTNET</b> ENVIRONMENT</span></div>
+      </div>
+      <div className="guardian-stage" aria-label="Original GIWA Cyber Guardian robot mascot illustration">
+        <div className="guardian-orbit orbit-one"/><div className="guardian-orbit orbit-two"/>
+        <div className="guardian-glow"/>
+        <div className="guardian-bot">
+          <div className="bot-antenna"/><div className="bot-ear ear-left"/><div className="bot-ear ear-right"/>
+          <div className="bot-head"><div className="bot-visor"><i/><i/></div><div className="bot-smile"/></div>
+          <div className="bot-neck"/><div className="bot-body"><div className="bot-core">DG</div><div className="bot-panel"/></div>
+          <div className="bot-arm arm-left"/><div className="bot-arm arm-right"/>
+        </div>
+        <div className="guardian-chip chip-top"><span>✦</span> GIWA CYBER GUARDIAN</div>
+        <div className="guardian-chip chip-bottom"><i/> SECURE · TRANSPARENT · ONCHAIN</div>
+        <div className="guardian-spark spark-a">✧</div><div className="guardian-spark spark-b">✦</div>
+      </div>
+      <div className="hero-bottomline"><span>01 — THE LAUNCHPAD</span><span>BUILD <b>·</b> LAUNCH <b>·</b> GROW</span></div>
+    </section>
+    <section className="landing-features" id="features">
+      <div className="section-intro"><small>THE ECOSYSTEM</small><h2>Everything starts<br/>with an idea.</h2><p>A focused launch flow for creators and communities — from token setup to market activity.</p></div>
+      <div className="feature-grid">
+        <article><span className="feature-no">01</span><div className="feature-icon">◇</div><h3>Create</h3><p>Prepare token details and review the confirmed launch configuration before creating.</p></article>
+        <article><span className="feature-no">02</span><div className="feature-icon">↗</div><h3>Launch</h3><p>Launch through the Ammora-powered flow with wallet-controlled transaction review.</p></article>
+        <article><span className="feature-no">03</span><div className="feature-icon">⌁</div><h3>Grow</h3><p>Inspect bonding-curve state, trade quotes, and graduation status from one workspace.</p></article>
+      </div>
+    </section>
+    <section className="landing-process" id="process"><div><small>READY WHEN YOU ARE</small><h2>Your next onchain<br/><em>chapter starts here.</em></h2></div><button onClick={()=>setShowLaunchpad(true)}>Enter Launchpad <b>↗</b></button></section>
+    <footer className="landing-footer"><a className="landing-brand" href="#top"><span className="landing-logo">DG</span><span><b>DOOMS GIWA</b><small>BUILD · LAUNCH · GROW</small></span></a><span>GIWA SEPOLIA · TESTNET ONLY</span><span>© 2026 DOOMS GIWA</span></footer>
+  </main>;
 
   return <main className="shell">
     <header className="topbar"><div className="brand"><div className="brandmark">D</div><div><b>DOOMS GIWA</b><span>COMMUNITY TOKEN LAUNCHPAD</span></div></div><div className="top-actions"><span className={`network ${networkOk?'ok':''}`}><i/>GIWA SEPOLIA · 91342</span><button className="connect" onClick={connect} disabled={busy}>{account ? short(account) : 'Connect wallet'}</button></div></header>
