@@ -159,7 +159,7 @@ export default function App() {
   </main>;
 
   return <main className="shell">
-    <header className="topbar"><div className="brand"><div className="brandmark">D</div><div><b>DOOMS GIWA</b><span>COMMUNITY TOKEN LAUNCHPAD</span></div></div><div className="top-actions"><span className={`network ${networkOk?'ok':''}`}><i/>GIWA SEPOLIA · 91342</span><button className="connect" onClick={connect} disabled={busy}>{account ? short(account) : 'Connect wallet'}</button></div></header>
+    <header className="topbar"><div className="brand"><button className="back-home" onClick={()=>setShowLaunchpad(false)}>← Home</button><div className="brandmark">D</div><div><b>DOOMS GIWA</b><span>COMMUNITY TOKEN LAUNCHPAD</span></div></div><div className="top-actions"><span className={`network ${networkOk?'ok':''}`}><i/>GIWA SEPOLIA · 91342</span><button className="connect" onClick={connect} disabled={busy}>{account ? short(account) : 'Connect wallet'}</button></div></header>
     <section className="hero"><div className="eyebrow">AMMORA V4 · BONDING CURVE LAUNCHES</div><h1>Launch the next<br/><em>onchain story.</em></h1><p>Create tokens, trade on their bonding curves, and track graduation — powered by the Ammora SDK.</p><div className="hero-meta"><span>SDK <b>0.4.4</b></span><span>CHAIN <b>91342</b></span><span>MODE <b>TESTNET</b></span></div></section>
     <div className="status"><span className="pulse"/>{status}</div>
     <section className="grid">
