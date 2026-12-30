@@ -45,12 +45,152 @@ export async function connectInjectedWallet(): Promise<{ account: Address; walle
 
 export type FeePreset = { label: string; percent: number; bps: number };
 // Fee values are intentionally not guessed. They must be read from the SDK-approved config/preset.
-export async function getSupportedOwnerFeePresets(): Promise<FeePreset[]> {
-  const sdk = await import('@ammora-protocol/sdk');
-  const catalog = sdk as any;
-  const candidates = catalog.giwaSepoliaAutoRouteLaunchFeePresets ?? catalog.ammoraV4LaunchFeePresets;
-  if (!Array.isArray(candidates)) return [];
-  return candidates.map((p: any) => ({ label: String(p.label ?? `${p.ownerFeeBps / 100}%`), percent: Number(p.ownerFeeBps) / 100, bps: Number(p.ownerFeeBps) }));
+export type ConfigRegistrationPlan = {
+  templateId: bigint;
+  snapshotBlock: bigint;
+  owner: Address;
+  config: any;
+  curve: readonly any[];
+  data: `0x${string}`;
+  economics: {
+    saleAllocationRaw: bigint;
+    grossMigrationBaseRaw: bigint;
+    grossMigrationQuoteRaw: bigint;
+    migrationQuoteFeeRaw: bigint;
+    quoteSurplusToProtocolRaw: bigint;
+    lockedBaseRaw: bigint;
+    totalSupplyRaw: bigint;
+  };
+};
+
+export async function previewConfigRegistration(
+  templateIdInput: string,
+  saleSupplyInput: string,
+  quoteThresholdInput: string,
+  owner: Address,
+): Promise<ConfigRegistrationPlan> {
+  if (!/^\\d+$/.test(templateIdInput) || BigInt(templateIdInput) <= 0n) {
+    throw new Error('Template Config ID must be a positive integer.');
+  }
+  if (!/^\\d+$/.test(saleSupplyInput) || BigInt(saleSupplyInput) <= 0n) {
+    throw new Error('Sale supply must be a positive raw integer.');
+  }
+  if (!/^\\d+$/.test(quoteThresholdInput) || BigInt(quoteThresholdInput) <= 0n) {
+    throw new Error('Migration quote threshold must be a positive raw integer.');
+  }
+
+  const sdk = await import('@ammora-protocol/sdk') as any;
+  const contracts = deployment.contracts.launch;
+  const snapshotBlock = await publicClient.getBlockNumber();
+  await sdk.verifyAmmoraV4CoreAtBlock(publicClient, {
+    configRegistry: contracts.configRegistry,
+    launchFactory: contracts.factory,
+    graduationAdapter: contracts.graduationAdapter,
+    feePolicy: contracts.feePolicy,
+  }, snapshotBlock);
+
+  const template = await sdk.getAmmoraV4ConfigAtBlock(
+    publicClient,
+    contracts.configRegistry,
+    BigInt(templateIdInput),
+    snapshotBlock,
+  );
+  if (!template?.enabled) throw new Error('Template Config is disabled or unavailable.');
+  if (Number(template.config.migrationMode) !== Number(sdk.AmmoraV4MigrationMode.Concentrated)) {
+    throw new Error('This registration flow currently supports only a verified Concentrated graduation template.');
+  }
+
+  const saleSupply = BigInt(saleSupplyInput);
+  const migrationQuoteThreshold = BigInt(quoteThresholdInput);
+  const curve = sdk.buildSingleSegmentCurve(
+    template.config.startSqrtPrice,
+    saleSupply,
+    migrationQuoteThreshold,
+  );
+  const segment = curve[0];
+  if (!segment) throw new Error('SDK returned no curve segment.');
+
+  const range = {
+    sqrtPriceX64: segment.upperSqrtPrice,
+    sqrtMinPriceX64: segment.lowerSqrtPrice,
+    sqrtMaxPriceX64: segment.upperSqrtPrice * 2n,
+  };
+  const quoteFee = migrationQuoteThreshold * BigInt(template.config.migrationQuoteFeeBps) / 10_000n;
+  const quoteAfterFee = migrationQuoteThreshold - quoteFee;
+  const destination = sdk.concentratedDepositQuote(range, { quoteAmount: quoteAfterFee });
+  const vesting = template.config.lockedBaseVesting;
+  const lockedBase = vesting.cliffUnlockAmount + vesting.amountPerPeriod * BigInt(vesting.numberOfPeriods);
+  const config = {
+    ...template.config,
+    totalSupply: saleSupply + destination.baseAmount + lockedBase,
+    migrationQuoteThreshold,
+    migrationBaseThreshold: destination.baseAmount,
+    postMigrationSqrtMinPrice: range.sqrtMinPriceX64,
+    postMigrationSqrtMaxPrice: range.sqrtMaxPriceX64,
+    postMigrationLiquidity: destination.liquidity,
+  };
+  sdk.assertAmmoraV4Config(config, curve);
+  const built = sdk.buildCreateAmmoraV4Config(config, curve, owner);
+  if (!built?.data || !/^0x[0-9a-fA-F]+$/.test(built.data)) {
+    throw new Error('SDK did not return valid Config registration calldata.');
+  }
+  return {
+    templateId: BigInt(templateIdInput),
+    snapshotBlock,
+    owner,
+    config,
+    curve,
+    data: built.data,
+    economics: {
+      saleAllocationRaw: saleSupply,
+      grossMigrationBaseRaw: destination.baseAmount,
+      grossMigrationQuoteRaw: destination.quoteAmount,
+      migrationQuoteFeeRaw: quoteFee,
+      quoteSurplusToProtocolRaw: quoteAfterFee - destination.quoteAmount,
+      lockedBaseRaw: lockedBase,
+      totalSupplyRaw: config.totalSupply,
+    },
+  };
+}
+
+export async function registerConfig(
+  wallet: WalletClient,
+  account: Address,
+  plan: ConfigRegistrationPlan,
+) {
+  const contracts = deployment.contracts.launch;
+  const hash = await wallet.sendTransaction({
+    account,
+    chain: giwaChain,
+    to: contracts.configRegistry,
+    data: plan.data,
+  });
+  const receipt = await publicClient.waitForTransactionReceipt({ hash });
+  if (receipt.status !== 'success') throw new Error(`Config registration reverted: ${hash}`);
+
+  const sdk = await import('@ammora-protocol/sdk') as any;
+  const created = sdk.parseAmmoraV4ConfigCreatedReceipt(receipt, contracts.configRegistry);
+  const confirmed = await sdk.getAmmoraV4ConfigAtBlock(
+    publicClient,
+    contracts.configRegistry,
+    created.configId,
+    receipt.blockNumber,
+  );
+  if (
+    confirmed.configHash !== created.configHash
+    || confirmed.identity.owner.toLowerCase() !== created.owner.toLowerCase()
+    || confirmed.identity.feeClaimer.toLowerCase() !== created.feeClaimer.toLowerCase()
+  ) {
+    throw new Error('Receipt-bound Config identity does not match Registry storage. Preserve the transaction hash for investigation.');
+  }
+  return {
+    configId: created.configId.toString(),
+    configHash: created.configHash,
+    owner: created.owner,
+    feeClaimer: created.feeClaimer,
+    transactionHash: hash,
+    blockNumber: receipt.blockNumber.toString(),
+  };
 }
 
 // The launch guide documents these SDK builders/clients. Exact builder payloads are kept
