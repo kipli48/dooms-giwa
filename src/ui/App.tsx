@@ -1,6 +1,6 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useState } from 'react';
 import type { Address } from 'viem';
-import { deployment, publicClient, connectInjectedWallet, getSupportedOwnerFeePresets, formatError } from '../lib/ammora';
+import { deployment, publicClient, connectInjectedWallet, previewConfigRegistration, registerConfig, formatError, type ConfigRegistrationPlan } from '../lib/ammora';
 
 type Preview = { title: string; target: string; value: string; data: string; fees: string[]; note: string };
 const short = (s: string) => `${s.slice(0, 6)}…${s.slice(-4)}`;
@@ -11,8 +11,11 @@ export default function App() {
   const [wallet, setWallet] = useState<any>(null);
   const [status, setStatus] = useState('Checking the SDK deployment catalog…');
   const [networkOk, setNetworkOk] = useState(false);
-  const [feePresets, setFeePresets] = useState<{label:string;percent:number;bps:number}[]>([]);
-  const [fee, setFee] = useState('');
+  const [templateId, setTemplateId] = useState('');
+  const [saleSupplyRaw, setSaleSupplyRaw] = useState('');
+  const [quoteThresholdRaw, setQuoteThresholdRaw] = useState('');
+  const [configPlan, setConfigPlan] = useState<ConfigRegistrationPlan | null>(null);
+  const [registeredConfig, setRegisteredConfig] = useState<{configId:string;configHash:string;owner:string;feeClaimer:string;transactionHash:string;blockNumber:string} | null>(null);
   const [configId, setConfigId] = useState('');
   const [token, setToken] = useState({ name: '', symbol: '', metadataURI: '' });
   const [curve, setCurve] = useState('');
@@ -29,22 +32,50 @@ export default function App() {
         const id = await publicClient.getChainId();
         if (id !== 91342) throw new Error(`RPC returned chain ${id}; expected 91342.`);
         setNetworkOk(true);
-        const presets = await getSupportedOwnerFeePresets();
-        setFeePresets(presets);
-        const preferred = presets.find(p => p.percent === 1.5);
-        if (preferred) setFee(String(preferred.bps));
-        setStatus('GIWA Sepolia catalog loaded. Connect a wallet to continue.');
+        setStatus('GIWA Sepolia deployment verified. Connect a wallet to continue.');
       } catch (e) { setStatus(`Deployment check failed: ${formatError(e)}`); }
     })();
   }, []);
 
-  const selectedFee = useMemo(() => feePresets.find(p => String(p.bps) === fee), [fee, feePresets]);
 
   async function connect() {
     setBusy(true);
     try { const result = await connectInjectedWallet(); setAccount(result.account); setWallet(result.wallet); setStatus('Wallet connected.'); }
     catch (e) { setStatus(formatError(e)); }
     finally { setBusy(false); }
+  }
+
+  async function previewConfig() {
+    if (!account) { setStatus('Connect the Config owner wallet first.'); return; }
+    setBusy(true);
+    setConfigPlan(null);
+    setRegisteredConfig(null);
+    try {
+      const plan = await previewConfigRegistration(templateId, saleSupplyRaw, quoteThresholdRaw, account);
+      setConfigPlan(plan);
+      setStatus('Config preview validated by the Ammora SDK. No transaction has been sent.');
+    } catch (e) {
+      setStatus(`Config preview failed safely: ${formatError(e)}`);
+    } finally { setBusy(false); }
+  }
+
+  async function submitConfig() {
+    if (!account || !wallet || !configPlan) { setStatus('Connect the Config owner wallet and preview a Config first.'); return; }
+    if (configPlan.owner.toLowerCase() !== account.toLowerCase()) { setStatus('The connected wallet differs from the previewed Config owner. Preview again.'); return; }
+    const ok = window.confirm(
+      `Register immutable Config on GIWA Sepolia?\\nTemplate: #${configPlan.templateId}\\nSale supply (raw): ${configPlan.economics.saleAllocationRaw}\\nMigration quote threshold (raw): ${configPlan.config.migrationQuoteThreshold}\\nPartner fee recipient: ${configPlan.config.partnerRecipient}\\n\\nThis is an on-chain transaction. Review the wallet prompt carefully.`
+    );
+    if (!ok) return;
+    setBusy(true);
+    try {
+      const result = await registerConfig(wallet, account, configPlan);
+      setRegisteredConfig(result);
+      setConfigId(result.configId);
+      setStatus(`Config #${result.configId} registered and verified at receipt block ${result.blockNumber}.`);
+      setConfigPlan(null);
+    } catch (e) {
+      setStatus(`Config registration requires review: ${formatError(e)}`);
+    } finally { setBusy(false); }
   }
 
   async function loadMarket() {
@@ -164,7 +195,7 @@ export default function App() {
     <div className="status"><span className="pulse"/>{status}</div>
     <section className="grid">
       <article className="panel wide"><div className="panel-head"><div><small>01 / ISSUANCE</small><h2>Create a token</h2></div><span className="tag">CREATOR</span></div><label>Registered Config ID<input value={configId} onChange={e=>setConfigId(e.target.value)} placeholder="Confirmed on-chain Config ID"/></label><div className="two"><label>Token name<input value={token.name} onChange={e=>setToken({...token,name:e.target.value})} placeholder="Dooms Token"/></label><label>Symbol<input value={token.symbol} onChange={e=>setToken({...token,symbol:e.target.value.toUpperCase()})} placeholder="DOOM" maxLength={12}/></label></div><label>Metadata URI<input value={token.metadataURI} onChange={e=>setToken({...token,metadataURI:e.target.value})} placeholder="ipfs://… or https://…"/></label><button className="primary" disabled={!networkOk||busy} onClick={()=>makePreview('create-token')}>Preview token creation <b>↗</b></button><p className="hint">Requires a confirmed Config ID. Config economics are immutable; token issuance uses the connected Creator wallet.</p></article>
-      <article className="panel"><div className="panel-head"><div><small>02 / ECONOMICS</small><h2>Owner fee</h2></div><span className="tag">POLICY</span></div><div className="preferred"><strong>1.5%</strong><span>Preferred owner fee</span></div>{feePresets.length ? <><label>Supported preset<select value={fee} onChange={e=>setFee(e.target.value)}>{feePresets.map(p=><option key={p.bps} value={p.bps}>{p.label} ({p.percent}%)</option>)}</select></label><p className="hint">Only SDK-catalogued presets are selectable.</p></> : <div className="warning">The installed SDK did not expose an approved owner-fee preset list. 1.5% is not assumed to be supported; Config creation remains disabled until a supported preset is supplied by the SDK/catalog.</div>}<div className="fee-note">{selectedFee ? `Selected approved preset: ${selectedFee.percent}%` : 'No approved fee preset selected.'}</div></article>
+      <article className="panel"><div className="panel-head"><div><small>02 / CONFIG REGISTRATION</small><h2>Launch policy</h2></div><span className="tag">OPERATOR</span></div><label>Template Config ID<input value={templateId} onChange={e=>{setTemplateId(e.target.value);setConfigPlan(null);}} placeholder="Existing, enabled Config ID" inputMode="numeric"/></label><label>Sale supply · raw integer units<input value={saleSupplyRaw} onChange={e=>{setSaleSupplyRaw(e.target.value);setConfigPlan(null);}} placeholder="Read token decimals and policy first" inputMode="numeric"/></label><label>Migration quote threshold · raw integer units<input value={quoteThresholdRaw} onChange={e=>{setQuoteThresholdRaw(e.target.value);setConfigPlan(null);}} placeholder="Read quote asset decimals and target" inputMode="numeric"/></label><p className="hint">This flow clones an enabled Concentrated-graduation template. Fee policy, Partner recipient, vesting and other coupled terms are inherited from that template. Review them before registering.</p><button className="primary" disabled={!account||busy||!templateId||!saleSupplyRaw||!quoteThresholdRaw} onClick={previewConfig}>Preview Config registration <b>↗</b></button>{configPlan && <div className="config-review"><b>SDK validation passed — review before signing</b><p>Owner: {configPlan.owner}</p><p>Partner recipient: {configPlan.config.partnerRecipient}</p><p>Sale allocation: {configPlan.economics.saleAllocationRaw.toString()} raw</p><p>Migration base reserve: {configPlan.economics.grossMigrationBaseRaw.toString()} raw</p><p>Migration quote fee: {configPlan.economics.migrationQuoteFeeRaw.toString()} raw</p><p>Total supply: {configPlan.economics.totalSupplyRaw.toString()} raw</p><p>Snapshot block: {configPlan.snapshotBlock.toString()}</p><details><summary>Inspect complete inherited Config policy</summary><pre className="market-json">{JSON.stringify(configPlan.config,(key,value)=>typeof value==='bigint'?value.toString():value,2)}</pre><pre className="market-json">{JSON.stringify(configPlan.curve,(key,value)=>typeof value==='bigint'?value.toString():value,2)}</pre></details><button className="primary" disabled={busy} onClick={submitConfig}>Register Config with wallet <b>↗</b></button></div>}{registeredConfig && <div className="success-note"><b>Config #{registeredConfig.configId} registered</b><p>Hash: {registeredConfig.configHash}</p><p>Tx: {registeredConfig.transactionHash}</p></div>}</article>
       <article className="panel wide"><div className="panel-head"><div><small>03 / MARKET</small><h2>Bonding curve</h2></div><span className="tag">TRADING</span></div><label>Curve address<input value={curve} onChange={e=>setCurve(e.target.value)} placeholder="0x… confirmed ALC curve"/></label><div className="market-row"><button className="secondary" onClick={loadMarket} disabled={busy||!curve}>Load market state</button><span className="hint">No synthetic prices or reserves are displayed.</span></div>{market && <pre className="market-json">{JSON.stringify(market,(k,v)=>typeof v==='bigint'?v.toString():v,2)}</pre>}<div className="trade-box"><div className="segmented"><button className={tradeSide==='buy'?'active':''} onClick={()=>setTradeSide('buy')}>Buy</button><button className={tradeSide==='sell'?'active':''} onClick={()=>setTradeSide('sell')}>Sell</button></div><label>Input amount · raw integer units<input value={amount} onChange={e=>setAmount(e.target.value)} inputMode="numeric" placeholder="1000000000000000000"/></label><button className="primary" disabled={!market||busy} onClick={()=>makePreview('trade')}>Quote & preview trade <b>↗</b></button></div></article>
       <article className="panel"><div className="panel-head"><div><small>04 / GRADUATION</small><h2>Market lifecycle</h2></div><span className="tag">ALC → ARL</span></div><div className="graduation-state">{graduation}</div><div className="steps"><div><i/>Active curve</div><div><i/>Ready to migrate</div><div><i/>Graduated pool</div></div><button className="secondary full" disabled={!market||busy} onClick={()=>makePreview('graduate')}>Preview migration plan</button><p className="hint">Graduation is a separate transaction after the final fill is confirmed. A pool is shown only after a canonical migration receipt.</p></article>
     </section>
