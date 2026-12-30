@@ -69,13 +69,13 @@ export async function previewConfigRegistration(
   quoteThresholdInput: string,
   owner: Address,
 ): Promise<ConfigRegistrationPlan> {
-  if (!/^\\d+$/.test(templateIdInput) || BigInt(templateIdInput) <= 0n) {
+  if (!/^\d+$/.test(templateIdInput) || BigInt(templateIdInput) <= 0n) {
     throw new Error('Template Config ID must be a positive integer.');
   }
-  if (!/^\\d+$/.test(saleSupplyInput) || BigInt(saleSupplyInput) <= 0n) {
+  if (!/^\d+$/.test(saleSupplyInput) || BigInt(saleSupplyInput) <= 0n) {
     throw new Error('Sale supply must be a positive raw integer.');
   }
-  if (!/^\\d+$/.test(quoteThresholdInput) || BigInt(quoteThresholdInput) <= 0n) {
+  if (!/^\d+$/.test(quoteThresholdInput) || BigInt(quoteThresholdInput) <= 0n) {
     throw new Error('Migration quote threshold must be a positive raw integer.');
   }
 
