@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useState } from 'react';
 import type { Address } from 'viem';
 import { deployment, publicClient, connectInjectedWallet, previewConfigRegistration, registerConfig, formatError, type ConfigRegistrationPlan } from '../lib/ammora';
 
